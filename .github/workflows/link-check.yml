@@ -1,0 +1,62 @@
+name: Link check
+
+# Self-hosted only: the GitHub Actions budget is $0, so nothing runs on GitHub-hosted runners.
+# Author gate (Fraze, 14 Dec 2026): jobs run for pushes to main, manual runs, and same-repo PRs
+# opened by robFraser1111, mtpr, dependabot[bot] or cursor[bot]. Fork and outside PRs are skipped.
+# Public repo: fork PRs also need approval for all outside contributors (repo setting).
+# Never switch this to pull_request_target.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    # Weekly, Monday 06:17 UTC. Scheduled runs only fire from the default branch.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lychee:
+    name: Check links
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["robFraser1111","mtpr","dependabot[bot]","cursor[bot]"]'), github.event.pull_request.user.login))
+    runs-on: [self-hosted, macOS, mac-mini]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install lychee 0.24.2 (pinned, sha256 checked)
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/lychee"; mkdir -p "$d"
+          curl -fsSL -o "$d/lychee.tgz" https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-aarch64-apple-darwin.tar.gz
+          echo "c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977  $d/lychee.tgz" | shasum -a 256 -c -
+          tar -xzf "$d/lychee.tgz" -C "$d"
+          bin="$(find "$d" -type f -name lychee | head -1)"; chmod +x "$bin"
+          dirname "$bin" >> "$GITHUB_PATH"
+
+      - name: Local links and assets (scripts/check.py)
+        run: python3 scripts/check.py
+
+      # No site build: pages are committed HTML. --root-dir maps root-relative hrefs onto the
+      # checkout. Retries, timeouts, accepted statuses, anchors and excluded domains live in lychee.toml.
+      - name: Check links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          lychee
+          --config lychee.toml
+          --root-dir "$GITHUB_WORKSPACE"
+          --verbose
+          --no-progress
+          './**/*.html'

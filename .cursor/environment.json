@@ -1,0 +1,8 @@
+{
+  "terminals": [
+    {
+      "name": "Static site (port 4173)",
+      "command": "python3 -m http.server 4173"
+    }
+  ]
+}
